@@ -922,7 +922,25 @@ function cmpHTML(c,prev){
 
 /* ---------- Σύγκριση (οθόνη) ---------- */
 const BASE={Y:NOW.getMonth()===0?CY-1:CY,E:NOW.getMonth()===0?12:NOW.getMonth()};
+/* ΤΕΒΕ και ΕΦΚΑ εμφανίζονται στη Σύγκριση ως μία κατηγορία (στην καταχώρηση μένουν ξεχωριστά). */
+const MERGE={tebe:'contrib',efka:'contrib'};
+const LBL={tel_fix:'Σταθερό τηλέφωνο',tel_mob:'Κινητό',contrib:'ΤΕΒΕ / ΕΦΚΑ'};
+function leafKeyOf(catId){return (catId&&IDX[catId])?(MERGE[catId]||catId):'_none'}
+function isBillKey(k){return k==='contrib'||payable(k)}
+function leafKeysOf(key,S){
+  if(key==='inv')return Object.keys(S).filter(k=>!isBillKey(k));
+  if(key==='contrib')return ['contrib'];
+  const n=nodeOf(key);
+  return n?leafIds(n).map(id=>MERGE[id]||id):[key];
+}
+function evName(k){
+  if(k==='inv')return 'Όλα τα τιμολόγια';
+  if(LBL[k])return LBL[k];
+  const r=IDX[k];if(!r)return k;
+  return isBillKey(k)?r.node.name:r.path.map(x=>x.name).join(' › ');
+}
 function groupOf(leafId){
+  const m=MERGE[leafId];if(m)return {k:m,name:LBL[m],bill:true};
   const r=IDX[leafId];if(!r)return {k:'_none',name:'Χωρίς κατηγορία',bill:false};
   const n=r.node;if(PAYT[typeOf(n)])return {k:n.id,name:n.name,bill:true};
   return {k:r.path[0].id,name:r.path[0].name,bill:false};
@@ -954,15 +972,15 @@ function alloc(i){
   return [[y,m,i.amount]];
 }
 function buildSeries(){
-  const S={},G={};
+  const S={},G={},LG={};
   INVMAP.forEach(i=>{
-    const g=groupOf(i.catId);G[g.k]=g;
+    const lk=leafKeyOf(i.catId),g=groupOf(i.catId);G[g.k]=g;LG[lk]=g.k;
     alloc(i).forEach(a=>{
-      if(!S[g.k])S[g.k]={};if(!S[g.k][a[0]])S[g.k][a[0]]=new Array(12).fill(0);
-      S[g.k][a[0]][a[1]-1]+=a[2];
+      if(!S[lk])S[lk]={};if(!S[lk][a[0]])S[lk][a[0]]=new Array(12).fill(0);
+      S[lk][a[0]][a[1]-1]+=a[2];
     });
   });
-  return {S:S,G:G};
+  return {S:S,G:G,LG:LG};
 }
 const sumTo=(arr,e)=>arr?arr.slice(0,e).reduce((a,b)=>a+b,0):0;
 function colorVar(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
@@ -976,8 +994,9 @@ function mkChart(id,cfg){
   });
 }
 function renderCompare(){
-  const {S,G}=buildSeries(),Y=BASE.Y,E=BASE.E,lab='Ιαν–'+MS[E-1]+' ';
-  const total=(k,y)=>sumTo(S[k]&&S[k][y],E);
+  const {S,G,LG}=buildSeries(),Y=BASE.Y,E=BASE.E,lab='Ιαν–'+MS[E-1]+' ';
+  const GL={};Object.keys(S).forEach(lk=>{const gk=LG[lk];(GL[gk]=GL[gk]||[]).push(lk)});
+  const total=(gk,y)=>(GL[gk]||[]).reduce((t,lk)=>t+sumTo(S[lk]&&S[lk][y],E),0);
   const keys=Object.keys(G);
   let h=header('Σύγκριση');
   h+='<div class="muted" style="margin-bottom:10px">Βάση σύγκρισης: '+lab+'κάθε έτους (ίδια περίοδος). Λογαριασμοί περιόδου κατανέμονται ανά ημέρες στους μήνες.</div>';
@@ -999,27 +1018,43 @@ function renderCompare(){
   });
   h+='<div class="muted" style="margin-top:8px">Κόκκινο: αύξηση, πράσινο: μείωση (μόνο λογαριασμοί). Διαφορές κάτω από €1 θεωρούνται ουδέτερες.</div></div>';
   // 3. Evolution
-  const EV=[['dei','ΔΕΗ'],['deyap','ΔΕΥΑΠ'],['tel_fix','Σταθερό τηλέφωνο'],['tel_mob','Κινητό'],['inv','Τιμολόγια'],['rent','Ενοίκιο'],['common','Κοινόχρηστα'],['efka','ΕΦΚΑ'],['acc','Λογιστής']];
-  const invKeys=keys.filter(k=>!G[k].bill);
-  const evVal=(k,y)=>k==='inv'?invKeys.reduce((s,x)=>s+total(x,y),0):total(k,y);
-  h+='<h2>Εξέλιξη στα χρόνια</h2><div class="card"><div class="seg" style="max-width:220px"><button class="'+(C.evm==='eur'?'on':'')+'" data-a="evm" data-v="eur">€</button><button class="'+(C.evm==='pct'?'on':'')+'" data-a="evm" data-v="pct">%</button></div><div class="grid2">'+EV.map(e=>'<label class="ck"><input type="checkbox" data-ev="'+e[0]+'"'+(C.ev.indexOf(e[0])>-1?' checked':'')+'>'+e[1]+'</label>').join('')+'</div><div class="chartbox"><canvas id="ch-ev"></canvas></div></div>';
-  const sel=EV.filter(e=>C.ev.indexOf(e[0])>-1);
-  const ys=[];for(let y=Y;y>=Y-30;y--){if(sel.some(e=>evVal(e[0],y)>0))ys.unshift(y)}
+  const val=(k,y)=>leafKeysOf(k,S).reduce((t,lk)=>t+sumTo(S[lk]&&S[lk][y],E),0);
+  const anyData=k=>leafKeysOf(k,S).some(lk=>S[lk]&&Object.keys(S[lk]).some(y=>S[lk][y].some(v=>v>0)));
+  const bills=[],seenB={};
+  leaves().forEach(x=>{if(!payable(x.n.id))return;const k=MERGE[x.n.id]||x.n.id;if(seenB[k]||!anyData(k))return;seenB[k]=1;bills.push(k)});
+  const invTop=D.cats.filter(n=>leafIds(n).every(id=>!payable(id)));
+  const sel=C.ev.filter(k=>anyData(k));
+  const ck=(k,l,st)=>'<label class="ck"'+(st?' style="'+st+'"':'')+'><input type="checkbox" data-ev="'+esc(k)+'"'+(C.ev.indexOf(k)>-1?' checked':'')+'>'+esc(l)+'</label>';
+  const evRows=(n,d)=>(n.children||[]).filter(c=>anyData(c.id)).map(c=>'<div style="padding-left:'+(d*20)+'px">'+ck(c.id,c.name)+'</div>'+evRows(c,d+1)).join('');
+  let evSel='<div class="muted" style="margin:12px 0 2px">Λογαριασμοί</div><div class="grid2">'+bills.map(k=>ck(k,evName(k))).join('')+'</div><div class="muted" style="margin:12px 0 2px">Τιμολόγια</div>'+ck('inv','Όλα τα τιμολόγια');
+  invTop.forEach(n=>{
+    if(!anyData(n.id))return;
+    const kids=(n.children||[]).filter(c=>anyData(c.id));
+    if(!kids.length){evSel+=ck(n.id,n.name);return}
+    evSel+='<details class="cr" data-cat="ev_'+esc(n.id)+'"'+(openCats['ev_'+n.id]?' open':'')+'><summary>'+ck(n.id,n.name,'margin:0')+'<span class="muted">'+kids.length+' ▾</span></summary><div class="body">'+evRows(n,1)+'</div></details>';
+  });
+  h+='<h2>Εξέλιξη στα χρόνια</h2><div class="card"><div class="seg" style="max-width:220px"><button class="'+(C.evm==='eur'?'on':'')+'" data-a="evm" data-v="eur">€</button><button class="'+(C.evm==='pct'?'on':'')+'" data-a="evm" data-v="pct">%</button></div>'+(sel.length?'<div class="chartbox"><canvas id="ch-ev"></canvas></div>':'<div class="muted" style="margin:10px 0">Επίλεξε τουλάχιστον μία κατηγορία.</div>')+evSel+'</div>';
+  const ys=[];for(let y=Y;y>=Y-40;y--){if(sel.some(k=>val(k,y)>0))ys.unshift(y)}
   if(ys.length){
     const lo=ys[0],yrs=[];for(let y=lo;y<=Y;y++)yrs.push(y);
-    mkChart('ch-ev',{type:'line',data:{labels:yrs.map(String),datasets:sel.map((e,k)=>{
-      const vals=yrs.map(y=>evVal(e[0],y)),base=vals.find(v=>v>0)||1;
-      return {label:e[1],data:C.evm==='pct'?vals.map(v=>v>0?Math.round(v/base*1000)/10:null):vals.map(v=>Math.round(v*100)/100),borderColor:COLORS[k%COLORS.length],backgroundColor:COLORS[k%COLORS.length],tension:.25,pointRadius:3,spanGaps:true};
+    mkChart('ch-ev',{type:'line',data:{labels:yrs.map(String),datasets:sel.map((k,j)=>{
+      const raw=yrs.map(y=>val(k,y)),f=raw.findIndex(v=>v>0);let l=-1;raw.forEach((v,ix)=>{if(v>0)l=ix});
+      const base=f>-1?raw[f]:1;
+      const data=raw.map((v,ix)=>(f<0||ix<f||ix>l)?null:(C.evm==='pct'?Math.round(v/base*1000)/10:Math.round(v*100)/100));
+      return {label:evName(k),data:data,borderColor:COLORS[j%COLORS.length],backgroundColor:COLORS[j%COLORS.length],tension:.25,pointRadius:3,spanGaps:false};
     })}});
   }
   // 4. Category compare
-  const opts=keys.map(k=>[k,G[k].name]).sort((a,b)=>a[1].localeCompare(b[1],'el'));
-  opts.unshift(['inv','Όλα τα τιμολόγια']);
-  if(!opts.some(o=>o[0]===C.cat))C.cat=opts[0][0];
-  const cv=(y)=>{const arr=new Array(12).fill(0);const add=k=>{const a=S[k]&&S[k][y];if(a)a.forEach((v,j)=>arr[j]+=v)};if(C.cat==='inv')invKeys.forEach(add);else add(C.cat);return arr};
+  const optI=[['inv','Όλα τα τιμολόγια']];
+  const addO=(n,d)=>{if(!anyData(n.id))return;optI.push([n.id,'\u00A0\u00A0'.repeat(d)+(d?'› ':'')+n.name]);(n.children||[]).forEach(c=>addO(c,d+1))};
+  invTop.forEach(n=>addO(n,0));
+  const allO=bills.concat(optI.map(o=>o[0]));
+  if(allO.indexOf(C.cat)<0)C.cat=allO[0];
+  const optH=(k,l)=>'<option value="'+esc(k)+'"'+(C.cat===k?' selected':'')+'>'+esc(l)+'</option>';
+  const cv=(y)=>{const arr=new Array(12).fill(0);leafKeysOf(C.cat,S).forEach(k=>{const a=S[k]&&S[k][y];if(a)a.forEach((v,j)=>arr[j]+=v)});return arr};
   const a=cv(Y),b=cv(Y-1),ta=sumTo(a,E),tb=sumTo(b,E),d=ta-tb,pc=tb?d/tb*100:null,sg=d>0?'+':(d<0?'−':'');
-  const billSel=C.cat!=='inv'&&G[C.cat]&&G[C.cat].bill,dc=(!billSel||Math.abs(d)<1)?'':(d>0?'num-up':'num-down');
-  h+='<h2>Σύγκριση κατηγορίας</h2><div class="card"><select data-flt="ccat">'+opts.map(o=>'<option value="'+esc(o[0])+'"'+(C.cat===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select><div class="seg" style="margin-top:10px;max-width:300px"><button class="'+(C.cm==='prev'?'on':'')+'" data-a="cm" data-v="prev">Πέρυσι</button><button class="'+(C.cm==='five'?'on':'')+'" data-a="cm" data-v="five">5 χρονιές</button></div><div class="chartbox"><canvas id="ch-cat"></canvas></div>'+
+  const billSel=isBillKey(C.cat),dc=(!billSel||Math.abs(d)<1)?'':(d>0?'num-up':'num-down');
+  h+='<h2>Σύγκριση κατηγορίας</h2><div class="card"><select data-flt="ccat">'+(bills.length?'<optgroup label="Λογαριασμοί">'+bills.map(k=>optH(k,evName(k))).join('')+'</optgroup>':'')+'<optgroup label="Τιμολόγια">'+optI.map(o=>optH(o[0],o[1])).join('')+'</optgroup></select><div class="seg" style="margin-top:10px;max-width:300px"><button class="'+(C.cm==='prev'?'on':'')+'" data-a="cm" data-v="prev">Πέρυσι</button><button class="'+(C.cm==='five'?'on':'')+'" data-a="cm" data-v="five">5 χρονιές</button></div><div class="chartbox"><canvas id="ch-cat"></canvas></div>'+
     '<div class="kpis"><div class="metric"><div class="muted">'+lab+Y+'</div><div class="v">'+fmtMoney(ta)+'</div></div><div class="metric"><div class="muted">'+lab+(Y-1)+'</div><div class="v">'+fmtMoney(tb)+'</div></div><div class="metric"><div class="muted">Διαφορά</div><div class="v '+dc+'">'+sg+fmtMoney(Math.abs(d))+'</div><div class="muted '+dc+'">'+(pc==null?'—':sg+Math.abs(pc).toFixed(1)+'%')+'</div></div><div class="metric"><div class="muted">Μέσος όρος/μήνα</div><div class="v">'+fmtMoney(ta/E)+'</div></div></div></div>';
   const cut=arr=>arr.map((v,j)=>j<E?Math.round(v*100)/100:null);
   const ds=[];
@@ -1226,7 +1261,7 @@ document.addEventListener('change',e=>{
   if(fl==='year'){F.year=el.value==='all'?'all':+el.value;F.lim=150;render()}
   else if(fl==='month'){F.month=+el.value;F.lim=150;render()}
   else if(fl==='ccat'){C.cat=el.value;render()}
-  if(el.dataset.ev){const k=el.dataset.ev,ix=C.ev.indexOf(k);if(ix>-1)C.ev.splice(ix,1);else C.ev.push(k);render()}
+  if(el.dataset.ev){const k=el.dataset.ev,ix=C.ev.indexOf(k);if(ix>-1)C.ev.splice(ix,1);else if(document.querySelectorAll('[data-ev]:checked').length>COLORS.length){el.checked=false;toast('Μέχρι '+COLORS.length+' γραμμές στο γράφημα.');return}else C.ev.push(k);render()}
   if(el.dataset.rule){
     const id=el.dataset.id;D.catRules[id]=D.catRules[id]||{};
     if(el.dataset.rule==='partial')D.catRules[id].partial=el.checked;
