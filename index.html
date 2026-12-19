@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6fdf">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>Λογαριασμοί</title>
 <!--
   FIRESTORE SECURITY RULES (Firebase Console → Firestore Database → Rules):
@@ -27,7 +30,8 @@ html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,
 #app{max-width:760px;margin:0 auto;padding:0 14px 170px}
 h1{font-size:20px;font-weight:600;margin:0}
 h2{font-size:15px;font-weight:600;margin:20px 0 8px}
-.hd{display:flex;align-items:center;gap:10px;padding:14px 0 10px}
+.hd{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:14px 0 10px}
+.hd .sync{margin-left:auto;white-space:normal}
 .hd h1{flex:1}
 .sync{font-size:12px;color:var(--text2);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .sync svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -102,8 +106,18 @@ select.chipsel{width:auto;height:32px;border-radius:999px;font-size:13px;padding
 .modal.bottom .m{border-radius:16px 16px 0 0;max-width:520px;margin:0 auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(146px + env(safe-area-inset-bottom));background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;z-index:30;max-width:90%}
 .hidden{display:none}
-.ymnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.ymnav b{font-size:17px}
+html[data-fs="l"]{zoom:1.15}
+html[data-fs="xl"]{zoom:1.3}
+html[data-fs="l"] .nav .lg,html[data-fs="xl"] .nav .lg{display:none}
+html[data-fs="l"] .nav .sh,html[data-fs="xl"] .nav .sh{display:inline}
+.tile b,.tile .sub,.inv .t,.inv .muted,.row>*,.card,.box,.chip,.seg button,.btn,label.l,summary span{overflow-wrap:anywhere}
+.tile .row{gap:8px}
+.btn{height:auto;min-height:42px;padding-top:6px;padding-bottom:6px;line-height:1.25}
+.btn.sm{min-height:32px}
+.seg button{height:auto;min-height:36px;padding:6px 4px;line-height:1.25}
+.crow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ymnav{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:12px}
+.ymnav b{font-size:17px;min-width:150px;text-align:center}
 .crumbs{font-size:13px;color:var(--text2);margin:6px 0 12px;display:flex;flex-wrap:wrap;gap:4px}
 .crumbs span[data-a]{color:var(--accent);cursor:pointer}
 details.cr{border-bottom:.5px solid var(--border)}
@@ -162,7 +176,12 @@ const DEFAULT_PROGRAMS=['Γ21 Επαγγελματικό','Πράσινο','Μπ
 const PROTECTED={rent:1,acc:1,efka:1,tebe:1,common:1,dei:1,deyap:1,tel_fix:1,tel_mob:1};
 const PAYT={period:1,monthly:1,dei:1};
 const DEI_MODES={monthly:'Μηνιαίο',ena:'Έναντι',ekk:'Εκκαθαριστικός'};
-const FIXED=['rent','acc','common','efka','dei','deyap'];
+const FIXED=['rent','acc','common','tebe','efka','dei','deyap'];
+const FSKEY='logariasmoi-fs';
+function curFS(){let v='';try{v=localStorage.getItem(FSKEY)||''}catch(e){}return v==='l'||v==='xl'?v:'n'}
+function applyFS(){document.documentElement.setAttribute('data-fs',curFS())}
+applyFS();
+const FIXHIDE=(id,y)=>id==='tebe'?y>=2017:id==='efka'?y<2017:false;
 const PREFILL=['rent','acc','efka'];
 const CAD={dei:1,deyap:4};
 const DEFPARTIAL={dei:1,deyap:1,common:1};
@@ -331,7 +350,7 @@ const payable=id=>{const n=nodeOf(id);return !!(n&&PAYT[typeOf(n)])};
 function hasSup(n){const t=typeOf(n);return t==='date'||t==='desc'||!!n.sup||/^tel_/.test(n.id)}
 function partialOK(id){const r=D.catRules[id];return r&&r.partial!==undefined?!!r.partial:!!DEFPARTIAL[id]}
 function defMethod(id){const r=D.catRules[id];return r&&r.method!==undefined?r.method:(DEFMETHOD[id]||'')}
-const paidOf=i=>(i.payments||[]).reduce((s,p)=>s+(p.amount||0),0);
+const paidOf=i=>(i.payments||[]).reduce((s,p)=>s+(p.date?(p.amount||0):0),0);
 function statusOf(i){
   if(!payable(i.catId))return 'paid';
   const a=c2(i.amount),p=c2(paidOf(i));
@@ -511,15 +530,16 @@ function tileHTML(id){
   if(miss)sub='<div class="sub">Λείπει ποσό</div>';
   else{
     if(paid>0)sub+='<div class="sub">'+n2(paid)+' πληρώθηκε'+(lp&&lp.date?' στις '+esc(fmtDate(lp.date)):'')+'</div>';
+    if(unpaid.some(noPayDate))sub+='<div class="sub">Χωρίς ημερομηνία πληρωμής</div>';
     sub+='<div class="sub"><b>Υπόλοιπο '+n2(tot-paid)+'</b></div>';
   }
-  const target=unpaid[0],act=(miss||target.amount==null)?'open':'paysheet';
+  const target=unpaid[0],act=(miss||target.amount==null)?'open':(noPayDate(target)?'fix':'paysheet');
   return '<div class="tile red" data-a="'+act+'" data-id="'+esc(target.id)+'"><div class="row"><b>'+esc(name)+'</b><b>'+(miss?'—':fmtMoney(tot))+'</b></div>'+sub+'</div>';
 }
 function prefillCard(){
   const ym=H.year+'-'+pad(H.month);
   if(H.year*12+H.month-1>CY*12+NOW.getMonth())return '';
-  const items=PREFILL.filter(id=>IDX[id]&&!D.invoices.some(i=>i.catId===id&&belongs(i,H.year,H.month))).map(id=>({id:id,a:prefillAmount(id,H.year,H.month)})).filter(x=>x.a!=null);
+  const items=PREFILL.filter(id=>IDX[id]&&!FIXHIDE(id,H.year)&&!D.invoices.some(i=>i.catId===id&&belongs(i,H.year,H.month))).map(id=>({id:id,a:prefillAmount(id,H.year,H.month)})).filter(x=>x.a!=null);
   if(!items.length)return '';
   return '<div class="box accent" style="margin:0 0 12px;padding:12px"><b>Προσυμπλήρωση μήνα</b><div class="muted" style="color:inherit;margin:2px 0 8px">Με το ποσό της πιο πρόσφατης προηγούμενης εγγραφής.</div>'+
     items.map(x=>'<div class="row"><span>'+esc(catName(x.id))+'</span><span>'+fmtMoney(x.a)+'</span></div>').join('')+
@@ -533,7 +553,7 @@ function renderHome(){
   h+='<div class="grid2" style="margin-bottom:12px"><div class="metric"><div class="muted">Σύνολο μήνα</div><div class="v">'+fmtMoney(bills+invs)+'</div><div class="muted">Λογ. '+n2(bills)+' · Τιμ. '+n2(invs)+'</div></div>'+
     '<div class="metric '+(ST.debt>0?'red':'')+'" data-a="goto-unpaid" style="cursor:pointer"><div class="muted" style="color:inherit">Ανεξόφλητα ›</div><div class="v">'+fmtMoney(ST.debt)+'</div><div class="muted" style="color:inherit">λογαριασμοί, συνολικά</div></div></div>';
   h+=prefillCard();
-  h+='<div class="tiles">'+FIXED.filter(id=>IDX[id]).map(tileHTML).join('')+'</div>';
+  h+='<div class="tiles">'+FIXED.filter(id=>IDX[id]&&!FIXHIDE(id,H.year)).map(tileHTML).join('')+'</div>';
   h+='<div class="card inv" data-a="invmonth"><div class="row"><div><div class="t">Τιμολόγια μήνα</div><div class="muted">'+nInv+' εγγραφές</div></div><div class="t">'+fmtMoney(invs)+' ›</div></div></div>';
   return h;
 }
@@ -1066,8 +1086,28 @@ function renderCompare(){
 
 /* ---------- Ρυθμίσεις ---------- */
 const openCats={};
+
+function openRules(id){
+  const r=IDX[id];if(!r)return;const node=r.node,depth=r.path.length;
+  const used={};INVMAP.forEach(i=>{used[i.catId]=1});
+  const ids=leafIds(node);
+  let h='<div style="font-weight:600;font-size:17px;margin-bottom:8px">'+esc(node.name)+'</div>';
+  leaves().filter(x=>ids.indexOf(x.n.id)>-1).forEach(x=>{
+    const n=x.n,t=typeOf(n),isBill=!!PAYT[t],part=partialOK(n.id),dm=defMethod(n.id),can=!used[n.id]&&!PROTECTED[n.id];
+    const label=n.id===node.id?node.name:x.p.concat([n]).slice(depth).map(y=>y.name).join(' › ');
+    h+='<details class="cr" data-cat="'+n.id+'"'+(openCats[n.id]?' open':'')+'><summary><span>'+esc(label)+'</span><span class="muted" id="rs-'+n.id+'">'+(isBill?(part?'Μερική':'Πλήρης')+' · ':'Πλήρης · ')+(dm?esc(MSHORT[dm]):'ρωτά')+'</span></summary><div class="body">'+
+      (isBill?'<label class="ck"><input type="checkbox" data-rule="partial" data-id="'+n.id+'"'+(part?' checked':'')+'>Επιτρέπεται μερική πληρωμή</label>':'<div class="muted">Εξοφλείται πάντα εξ ολοκλήρου.</div>')+
+      '<label class="l">Προεπιλεγμένος τρόπος πληρωμής</label><select data-rule="method" data-id="'+n.id+'"><option value="">Ρωτά κάθε φορά</option>'+Object.keys(METHOD).map(k=>'<option value="'+k+'"'+(dm===k?' selected':'')+'>'+METHOD[k]+'</option>').join('')+'</select>'+
+      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn sm" data-a="renamecat" data-id="'+n.id+'">Μετονομασία</button>'+(can?'<button class="btn sm danger" data-a="delcat" data-id="'+n.id+'">Διαγραφή</button>':'')+'</div></div></details>';
+  });
+  h+='<button class="btn block" style="margin-top:12px" data-x="0">Κλείσιμο</button>';
+  const d=modal(h,true);d.classList.add('rules');
+  d.addEventListener('click',e=>{if(e.target.closest('[data-x]'))closeModal(d)});
+}
+function closeRules(){const m=document.querySelector('.modal.rules');if(m)m.remove()}
 function renderSettings(){
   let h=header('Ρυθμίσεις');
+  h+='<h2>Μέγεθος γραμματοσειράς</h2><div class="card"><div class="seg">'+[['n','Κανονικό'],['l','Μεγάλο'],['xl','Πολύ μεγάλο']].map(x=>'<button class="'+(curFS()===x[0]?'on':'')+'" data-a="fs" data-v="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="muted" style="margin-top:8px">Ισχύει μόνο σε αυτή τη συσκευή.</div></div>';
   h+='<h2>Λογαριασμός και συγχρονισμός</h2><div class="card">';
   if(MODE==='cloud'){
     h+='<div class="row"><span>'+esc(CL.user&&CL.user.email||'')+'</span>'+syncPill()+'</div><div class="muted" style="margin:6px 0 10px">Τα δεδομένα αποθηκεύονται στο Firestore και δουλεύουν και χωρίς σύνδεση· συγχρονίζονται όταν επανέλθει το internet.</div><button class="btn block" data-a="signout">Αποσύνδεση</button>';
@@ -1079,15 +1119,9 @@ function renderSettings(){
   const usedP={};INVMAP.forEach(i=>{if(i.dei&&i.dei.program)usedP[i.dei.program]=1});
   D.deiPrograms.forEach((p,k)=>{h+='<div class="row" style="padding:6px 0;border-bottom:.5px solid var(--border)"><span>'+esc(p)+'</span><span style="display:flex;gap:6px"><button class="btn sm" data-a="renprog" data-k="'+k+'">Μετονομασία</button>'+(usedP[p]?'':'<button class="ic" style="width:32px;height:32px" data-a="delprog" data-k="'+k+'" aria-label="Διαγραφή">'+I.trash+'</button>')+'</span></div>'});
   h+='<label class="l">Νέο είδος προγράμματος</label><div class="grid2"><input id="np-name" placeholder="π.χ. Κίτρινο"><button class="btn" data-a="addprog">Προσθήκη</button></div></div>';
-  h+='<h2>Κανόνες ανά κατηγορία</h2><div class="card"><div class="muted" style="margin-bottom:6px">Μερική πληρωμή και προεπιλεγμένος τρόπος πληρωμής.</div>';
+  h+='<h2>Κανόνες ανά κατηγορία</h2><div class="card"><div class="muted" style="margin-bottom:6px">Πάτησε μια κατηγορία για να δεις τις υποκατηγορίες της και να ρυθμίσεις μερική πληρωμή και τρόπο πληρωμής.</div>';
   const used={};INVMAP.forEach(i=>{used[i.catId]=1});
-  leaves().forEach(x=>{
-    const n=x.n,t=typeOf(n),isBill=!!PAYT[t],part=partialOK(n.id),dm=defMethod(n.id),can=!used[n.id]&&!PROTECTED[n.id];
-    h+='<details class="cr" data-cat="'+n.id+'"'+(openCats[n.id]?' open':'')+'><summary><span>'+esc(x.p.concat([n]).map(y=>y.name).join(' › '))+'</span><span class="muted" id="rs-'+n.id+'">'+(isBill?(part?'Μερική':'Πλήρης')+' · ':'Πλήρης · ')+(dm?esc(MSHORT[dm]):'ρωτά')+'</span></summary><div class="body">'+
-      (isBill?'<label class="ck"><input type="checkbox" data-rule="partial" data-id="'+n.id+'"'+(part?' checked':'')+'>Επιτρέπεται μερική πληρωμή</label>':'<div class="muted">Εξοφλείται πάντα εξ ολοκλήρου.</div>')+
-      '<label class="l">Προεπιλεγμένος τρόπος πληρωμής</label><select data-rule="method" data-id="'+n.id+'"><option value="">Ρωτά κάθε φορά</option>'+Object.keys(METHOD).map(k=>'<option value="'+k+'"'+(dm===k?' selected':'')+'>'+METHOD[k]+'</option>').join('')+'</select>'+
-      '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn sm" data-a="renamecat" data-id="'+n.id+'">Μετονομασία</button>'+(can?'<button class="btn sm danger" data-a="delcat" data-id="'+n.id+'">Διαγραφή</button>':'')+'</div></div></details>';
-  });
+  D.cats.forEach(n=>{const c=isLeaf(n)?0:leafIds(n).length;h+='<div class="crow" data-a="rulecat" data-id="'+n.id+'" style="padding:12px 0;border-bottom:.5px solid var(--border);cursor:pointer"><b>'+esc(n.name)+'</b><span class="muted">'+(c?c+' υποκατηγορίες ':'')+'›</span></div>'});
   h+='<h2 style="margin-top:16px">Νέα κατηγορία</h2><label class="l">Όνομα</label><input id="nc-name" placeholder="π.χ. Ασφάλεια γραφείου"><label class="l">Μέσα σε</label><select id="nc-parent"><option value="">— Κύρια κατηγορία —</option>';
   walk(D.cats,(n,p)=>{if(!isLeaf(n)||(!used[n.id]&&!PROTECTED[n.id])){h+='<option value="'+n.id+'">'+esc(p.concat([n]).map(y=>y.name).join(' › '))+'</option>'}});
   h+='</select><label class="l">Τύπος καταχώρησης</label><select id="nc-type">'+Object.keys(TYPES).filter(k=>k!=='dei').map(k=>'<option value="'+k+'">'+TYPES[k]+'</option>').join('')+'</select><button class="btn primary block" style="margin-top:12px" data-a="addcat">Προσθήκη κατηγορίας</button></div>';
@@ -1132,8 +1166,10 @@ const A={
   newfixed(t){retTo=cur;go('/new/'+t.dataset.id+'/'+H.year+'-'+pad(H.month))},
   back(){draft=null;editingId=null;editMode=false;const r=retTo||'/list';retTo='';go(r)},
   open(t){retTo=cur;go('/edit/'+t.dataset.id)},
-  paysheet(t,e){e.stopPropagation();openPay(t.dataset.id)},
+  paysheet(t,e){e.stopPropagation();const iv=INVMAP.get(t.dataset.id);if(iv&&noPayDate(iv)){openFix(iv.id);return}openPay(t.dataset.id)},
   fix(t){openFix(t.dataset.id)},
+  rulecat(t){openRules(t.dataset.id)},
+  fs(t){try{localStorage.setItem(FSKEY,t.dataset.v)}catch(e){}applyFS();render()},
   hm(t){let m=H.month+ +t.dataset.d,y=H.year;if(m<1){m=12;y--}if(m>12){m=1;y++}H.month=m;H.year=y;render()},
   'goto-unpaid'(){T.tab='unpaid';T.k='all';retTo='';go('/todo')},
   invmonth(){F.seg='inv';F.year=H.year;F.month=H.month;F.status='all';F.q='';F.mode='list';F.lim=150;go('/list')},
@@ -1194,13 +1230,13 @@ const A={
   renprog(t){const k=+t.dataset.k,old=D.deiPrograms[k];askText('Νέο όνομα προγράμματος',old).then(v=>{if(!v)return;D.deiPrograms[k]=v;INVMAP.forEach(i=>{if(i.dei&&i.dei.program===old){const n=clone(i);n.dei.program=v;putInvoice(n)}});touchMeta();render()})},
   delprog(t){D.deiPrograms.splice(+t.dataset.k,1);touchMeta();render()},
   addprog(){const v=document.getElementById('np-name').value.trim();if(!v)return;if(D.deiPrograms.indexOf(v)<0)D.deiPrograms.push(v);touchMeta();render()},
-  renamecat(t){const r=IDX[t.dataset.id];if(!r)return;askText('Νέο όνομα κατηγορίας',r.node.name).then(v=>{if(!v)return;r.node.name=v;touchMeta();render()})},
+  renamecat(t){const r=IDX[t.dataset.id];if(!r)return;askText('Νέο όνομα κατηγορίας',r.node.name).then(v=>{if(!v)return;r.node.name=v;touchMeta();closeRules();render()})},
   delcat(t){
     const r=IDX[t.dataset.id];if(!r)return;
     confirmBox('Να διαγραφεί η κατηγορία «'+r.node.name+'»;','Διαγραφή',true).then(ok=>{
       if(!ok)return;
       const rm=arr=>{for(let i=0;i<arr.length;i++){if(arr[i].id===r.node.id){arr.splice(i,1);return true}if(arr[i].children&&rm(arr[i].children)){if(!arr[i].children.length)delete arr[i].children;return true}}return false};
-      rm(D.cats);touchMeta();render();
+      rm(D.cats);touchMeta();closeRules();render();
     });
   },
   addcat(){
