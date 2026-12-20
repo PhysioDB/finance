@@ -1399,6 +1399,7 @@ async function boot(){
     let db;
     try{db=Fs.initializeFirestore(app,{localCache:Fs.persistentLocalCache({tabManager:Fs.persistentMultipleTabManager()})})}catch(e){db=Fs.getFirestore(app)}
     const auth=Au.getAuth(app);
+    try{await Au.setPersistence(auth,Au.browserSessionPersistence)}catch(e){console.error(e)}
     CL={Ap:Ap,Au:Au,Fs:Fs,db:db,auth:auth,uid:null,user:null,unsubs:[]};
     Au.onAuthStateChanged(auth,u=>{if(u)startCloud(u);else{stopCloud();STATE='login';render()}});
   }catch(e){
